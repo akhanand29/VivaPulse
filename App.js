@@ -41,7 +41,80 @@ setupDailyReset() {
     this.calendarEvents = 0;
     this.isTracking = false;
     this.accelerometerData = [];
+      // ADD THESE MISSING ARRAY INITIALIZATIONS:
+  this.screenSessions = [];     // ✅ Add this
+  this.movementHistory = [];    // ✅ Add this  
+  this.sleepIndicators = [];    // ✅ Add this
+  this.chargingEvents = [];     // ✅ Add this
+  this.motionHistory = [];      // ✅ Add this
+  this.sleepPatterns = [];      // ✅ Add this
+  this.historicalSteps = [];    // ✅ Add this
   }
+calculateTrends() {
+  const trends = {};
+  
+  // Get historical data for comparison
+  const yesterday = this.getYesterdayData();
+  const weeklyAverage = this.getWeeklyAverage();
+  
+  if (yesterday && weeklyAverage) {
+    // Steps trend
+    const stepsChange = ((this.stepCount - yesterday.steps) / yesterday.steps) * 100;
+    trends.steps = {
+      percentage: Math.round(stepsChange),
+      direction: stepsChange > 0 ? 'up' : 'down',
+      significant: Math.abs(stepsChange) > 10 // Only show if >10% change
+    };
+    
+    // Activity trend  
+    const activityChange = ((this.activityLevel - yesterday.activity) / yesterday.activity) * 100;
+    trends.activity = {
+      percentage: Math.round(activityChange),
+      direction: activityChange > 0 ? 'up' : 'down', 
+      significant: Math.abs(activityChange) > 15
+    };
+    
+    // Sleep trend
+    const sleepChange = ((this.estimatedSleepHours - yesterday.sleep) / yesterday.sleep) * 100;
+    trends.sleep = {
+      percentage: Math.round(sleepChange),
+      direction: sleepChange > 0 ? 'up' : 'down',
+      significant: Math.abs(sleepChange) > 10
+    };
+    
+    // Screen time trend (negative is good)
+    const screenChange = ((this.screenTimeToday/60 - yesterday.screenTime) / yesterday.screenTime) * 100;
+    trends.screenTime = {
+      percentage: Math.round(Math.abs(screenChange)),
+      direction: screenChange > 0 ? 'up' : 'down',
+      significant: Math.abs(screenChange) > 20,
+      inverted: true // Lower screen time is better
+    };
+  }
+  
+  return trends;
+}
+async getYesterdayData() {
+  const historicalData = await getData('historicalData') || [];
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayString = yesterday.toDateString();
+  
+  return historicalData.find(data => data.date === yesterdayString);
+}
+
+async getWeeklyAverage() {
+  const historicalData = await getData('historicalData') || [];
+  if (historicalData.length < 3) return null;
+  
+  const recent = historicalData.slice(-7); // Last 7 days
+  return {
+    steps: recent.reduce((sum, day) => sum + day.steps, 0) / recent.length,
+    activity: recent.reduce((sum, day) => sum + day.activityLevel, 0) / recent.length,
+    sleep: recent.reduce((sum, day) => sum + day.estimatedSleep, 0) / recent.length,
+    screenTime: recent.reduce((sum, day) => sum + day.screenTime, 0) / recent.length,
+  };
+}
 
 async initialize() {
   await this.requestPermissions();
@@ -674,16 +747,77 @@ resetDailyTracking() {
   }
 
   getTrackedData() {
-    return {
-      steps: this.stepCount,
-      screenTime: Math.round(this.screenTimeToday / 60 * 10) / 10,
-      activity: this.activityLevel,
-      sleep: this.estimateSleepHours(),
-      calendarLoad: this.calendarEvents,
-      stress: this.calculateStressLevel()
+  const trends = this.calculateTrends();
+  
+  return {
+    steps: this.stepCount,
+    screenTime: Math.round(this.screenTimeToday / 60 * 10) / 10,
+    activity: this.activityLevel, 
+    sleep: this.estimatedSleepHours || 7,
+    calendarLoad: this.calendarEvents,
+    stress: this.calculateAdvancedStressLevel(),
+    
+    // ADD REAL TRENDS:
+    trends: trends,
     };
   }
-
+// ADD this method to AutoTracker class:
+async calculateRealTrends() {
+  try {
+    // Get historical data that's already being saved
+    const historicalData = await getData('historicalData') || [];
+    
+    if (historicalData.length < 2) {
+      return null; // Need at least 2 days of data
+    }
+    
+    // Get yesterday's data and today's data
+    const today = historicalData[historicalData.length - 1] || {};
+    const yesterday = historicalData[historicalData.length - 2] || {};
+    
+    const trends = {};
+    
+    // Steps trend
+    if (yesterday.steps && today.steps) {
+      const stepChange = ((today.steps - yesterday.steps) / yesterday.steps) * 100;
+      if (Math.abs(stepChange) > 5) { // Only show if >5% change
+        trends.steps = {
+          percentage: Math.round(Math.abs(stepChange)),
+          direction: stepChange > 0 ? 'up' : 'down'
+        };
+      }
+    }
+    
+    // Activity trend
+    if (yesterday.activityLevel && today.activityLevel) {
+      const activityChange = ((today.activityLevel - yesterday.activityLevel) / yesterday.activityLevel) * 100;
+      if (Math.abs(activityChange) > 10) { // Only show if >10% change
+        trends.activity = {
+          percentage: Math.round(Math.abs(activityChange)),
+          direction: activityChange > 0 ? 'up' : 'down'
+        };
+      }
+    }
+    
+    // Sleep trend
+    if (yesterday.estimatedSleep && today.estimatedSleep) {
+      const sleepChange = ((today.estimatedSleep - yesterday.estimatedSleep) / yesterday.estimatedSleep) * 100;
+      if (Math.abs(sleepChange) > 8) { // Only show if >8% change
+        trends.sleep = {
+          percentage: Math.round(Math.abs(sleepChange)),
+          direction: sleepChange > 0 ? 'up' : 'down'
+        };
+      }
+    }
+    
+    console.log('📈 Calculated trends:', trends);
+    return trends;
+    
+  } catch (error) {
+    console.log('Trend calculation error:', error);
+    return null;
+  }
+}
 calculateStressLevel() {
   let stressScore = 0;
   
@@ -836,7 +970,7 @@ const getMicroAction = (sleepHours, screenTime, currentHour, activityLevel, stre
 };
 
 // Animated Metric Component
-const AnimatedMetric = ({ icon, value, label, color, trend, delay = 0 }) => {
+const AnimatedMetric = ({ icon, value, label, color, trendData, delay = 0 }) => {
   const scaleAnim = useRef(new Animated.Value(0)).current;
   const opacityAnim = useRef(new Animated.Value(0)).current;
 
@@ -857,6 +991,27 @@ const AnimatedMetric = ({ icon, value, label, color, trend, delay = 0 }) => {
     ]).start();
   }, []);
 
+  // Safe trend rendering
+  const renderTrend = () => {
+    if (!trendData) {
+      return null;
+    }
+    
+    const isPositive = trendData.direction === 'up';
+    const iconName = isPositive ? "trending-up" : "trending-down";
+    const color = isPositive ? "#10B981" : "#EF4444";
+    const sign = isPositive ? "+" : "-";
+    
+    return (
+      <View style={styles.trendIndicator}>
+        <Ionicons name={iconName} size={12} color={color} />
+        <Text style={[styles.trendText, { color: color }]}>
+          {sign}{trendData.percentage}%
+        </Text>
+      </View>
+    );
+  };
+
   return (
     <Animated.View 
       style={[
@@ -873,20 +1028,44 @@ const AnimatedMetric = ({ icon, value, label, color, trend, delay = 0 }) => {
       <View style={styles.metricContent}>
         <Text style={styles.modernMetricValue}>{value}</Text>
         <Text style={styles.modernMetricLabel}>{label}</Text>
-        {trend && (
-          <View style={styles.trendIndicator}>
-            <Ionicons name="trending-up" size={12} color="#10B981" />
-            <Text style={styles.trendText}>+12%</Text>
-          </View>
-        )}
+        {renderTrend()}
       </View>
     </Animated.View>
   );
 };
+const LoadingDots = () => {
+  const opacity1 = useRef(new Animated.Value(0.3)).current;
+  const opacity2 = useRef(new Animated.Value(0.3)).current;
+  const opacity3 = useRef(new Animated.Value(0.3)).current;
 
+  useEffect(() => {
+    const animate = () => {
+      Animated.sequence([
+        Animated.timing(opacity1, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.timing(opacity2, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.timing(opacity3, { toValue: 1, duration: 400, useNativeDriver: true }),
+        Animated.timing(opacity1, { toValue: 0.3, duration: 400, useNativeDriver: true }),
+        Animated.timing(opacity2, { toValue: 0.3, duration: 400, useNativeDriver: true }),
+        Animated.timing(opacity3, { toValue: 0.3, duration: 400, useNativeDriver: true }),
+      ]).start(() => animate());
+    };
+    animate();
+  }, []);
+
+  return (
+    <View style={styles.loadingDots}>
+      <Animated.View style={[styles.loadingDot, { opacity: opacity1 }]} />
+      <Animated.View style={[styles.loadingDot, { opacity: opacity2 }]} />
+      <Animated.View style={[styles.loadingDot, { opacity: opacity3 }]} />
+    </View>
+  );
+};
 // Dashboard Component (ENHANCED DESIGN, SAME FUNCTIONALITY)
 const Dashboard = () => {
   const [energyLevel, setEnergyLevel] = useState(5);
+  const [isLoadingSuggestion, setIsLoadingSuggestion] = useState(true);
+  const [isExecutingAction, setIsExecutingAction] = useState(false);
+
   const [autoData, setAutoData] = useState({
     sleep: 7,
     screenTime: 0,
@@ -927,30 +1106,53 @@ const Dashboard = () => {
     
     return () => clearInterval(interval);
   }, []);
+  const executeAction = async () => {
+  setIsExecutingAction(true);
+  
+  // Simulate micro-action execution (2-3 second process)
+  await new Promise(resolve => setTimeout(resolve, 2500));
+  
+  // Here you could add actual functionality like:
+  // - Start a timer for the micro-action
+  // - Send a notification reminder
+  // - Track completion in analytics
+  // - Update user progress
+  
+  setIsExecutingAction(false);
+  Alert.alert(
+    "Micro-Action Started! 🎯", 
+    "Great! Remember to complete your micro-action. You've got this!",
+    [{ text: "Got it!" }]
+  );
+};
+const initializeAutoTracking = async () => {
+  setIsLoadingSuggestion(true); // Start loading
+  
+  try {
+    await autoTracker.initialize();
+    setIsAutoTrackingActive(true);
+    updateAutoData();
+    setIsLoadingSuggestion(false); // Stop loading after data is ready
+  } catch (error) {
+    console.log('Auto-tracking initialization failed:', error);
+    setIsLoadingSuggestion(false); // Stop loading even on error
+    Alert.alert(
+      'Auto-tracking Setup',
+      'Some automatic features require permissions. You can still track manually.',
+      [{ text: 'OK' }]
+    );
+  }
+};
 
-  const initializeAutoTracking = async () => {
-    try {
-      await autoTracker.initialize();
-      setIsAutoTrackingActive(true);
-      updateAutoData();
-    } catch (error) {
-      console.log('Auto-tracking initialization failed:', error);
-      Alert.alert(
-        'Auto-tracking Setup',
-        'Some automatic features require permissions. You can still track manually.',
-        [{ text: 'OK' }]
-      );
-    }
-  };
-
-  const updateAutoData = () => {
-    if (autoTracker.isTracking) {
-      const trackedData = autoTracker.getTrackedData();
-      setAutoData(trackedData);
-      generateSuggestion(trackedData);
-      storeData('autoData', trackedData);
-    }
-  };
+// UPDATE this function in Dashboard:
+const updateAutoData = async () => {
+  if (autoTracker.isTracking) {
+    const trackedData = await autoTracker.getTrackedData(); // Make it async
+    setAutoData(trackedData);
+    generateSuggestion(trackedData);
+    storeData('autoData', trackedData);
+  }
+};
 
   const loadStoredData = async () => {
     const stored = await getData('autoData');
@@ -960,18 +1162,26 @@ const Dashboard = () => {
     if (storedWeek) setWeekData(storedWeek);
   };
 
-  const generateSuggestion = (data = autoData) => {
-    const currentHour = new Date().getHours();
-    const newSuggestion = getMicroAction(
-      data.sleep,
-      data.screenTime,
-      currentHour,
-      data.activity,
-      data.stress,
-      data.steps
-    );
+const generateSuggestion = (data = autoData) => {
+  setIsLoadingSuggestion(true); // Show loading when regenerating
+  
+  const currentHour = new Date().getHours();
+  const newSuggestion = getMicroAction(
+    data.sleep,
+    data.screenTime,
+    currentHour,
+    data.activity,
+    data.stress,
+    data.steps
+  );
+  
+  // Simulate brief processing time for better UX
+  setTimeout(() => {
     setSuggestion(newSuggestion);
-  };
+    setIsLoadingSuggestion(false);
+  }, 800);
+};
+
 
   const updateEnergyLevel = (level) => {
     setEnergyLevel(level);
@@ -1049,35 +1259,81 @@ const Dashboard = () => {
 
         {/* Enhanced Smart Suggestion Card */}
         <Animated.View 
-          style={[
-            styles.suggestionCard,
-            {
-              opacity: fadeAnim,
-              transform: [{ translateY: slideAnim }]
-            }
-          ]}
-        >
-          <View style={styles.suggestionHeader}>
-            <View style={styles.suggestionTitleContainer}>
-              <Ionicons name="bulb" size={28} color="#FFFFFF" style={styles.suggestionIcon} />
-              <Text style={styles.suggestionTitle}>AI Smart Suggestion</Text>
-            </View>
-            <TouchableOpacity 
-              style={styles.refreshButton}
-              onPress={() => generateSuggestion()}
-              activeOpacity={0.8}
-            >
-              <Ionicons name="refresh" size={20} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
-          <View style={styles.suggestionContent}>
-            <Text style={styles.suggestionText}>{suggestion}</Text>
-          </View>
-          <TouchableOpacity style={styles.actionButton} activeOpacity={0.8}>
-            <Text style={styles.actionButtonText}>Start Micro-Action</Text>
-            <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
-          </TouchableOpacity>
-        </Animated.View>
+  style={[
+    styles.suggestionCard,
+    {
+      opacity: fadeAnim,
+      transform: [{ translateY: slideAnim }]
+    }
+  ]}
+>
+  <View style={styles.suggestionHeader}>
+    <View style={styles.suggestionTitleContainer}>
+      <Ionicons name="bulb" size={28} color="#FFFFFF" style={styles.suggestionIcon} />
+      <Text style={styles.suggestionTitle}>AI Smart Suggestion</Text>
+    </View>
+    <TouchableOpacity 
+      style={[styles.refreshButton, isLoadingSuggestion && styles.refreshButtonDisabled]}
+      onPress={() => !isLoadingSuggestion && generateSuggestion()}
+      activeOpacity={0.8}
+      disabled={isLoadingSuggestion}
+    >
+      <Ionicons 
+        name={isLoadingSuggestion ? "hourglass" : "refresh"} 
+        size={20} 
+        color="#FFFFFF" 
+      />
+    </TouchableOpacity>
+  </View>
+  
+  <View style={styles.suggestionContent}>
+    {isLoadingSuggestion ? (
+      <View style={styles.loadingContainer}>
+        <View style={styles.loadingDots}>
+          <View style={[styles.loadingDot, styles.loadingDot1]} />
+          <View style={[styles.loadingDot, styles.loadingDot2]} />
+          <View style={[styles.loadingDot, styles.loadingDot3]} />
+        </View>
+        <Text style={styles.loadingText}>Analyzing your patterns...</Text>
+      </View>
+    ) : (
+      <Text style={styles.suggestionText}>{suggestion}</Text>
+    )}
+  </View>
+  
+  <TouchableOpacity 
+    style={[
+      styles.actionButton, 
+      (isLoadingSuggestion || isExecutingAction) && styles.actionButtonDisabled
+    ]} 
+    activeOpacity={0.8}
+    onPress={executeAction}
+    disabled={isLoadingSuggestion || isExecutingAction}
+  >
+    {isExecutingAction ? (
+      <View style={styles.loadingContainer}>
+        <View style={styles.loadingDots}>
+          <View style={[styles.loadingDot, styles.loadingDot1]} />
+          <View style={[styles.loadingDot, styles.loadingDot2]} />
+          <View style={[styles.loadingDot, styles.loadingDot3]} />
+        </View>
+        <Text style={styles.actionButtonText}>Starting Action...</Text>
+      </View>
+    ) : (
+      <>
+        <Text style={styles.actionButtonText}>
+          {isLoadingSuggestion ? "Preparing..." : "Start Micro-Action"}
+        </Text>
+        <Ionicons 
+          name="arrow-forward" 
+          size={16} 
+          color="#FFFFFF" 
+        />
+      </>
+    )}
+  </TouchableOpacity>
+</Animated.View>
+
 
         {/* Enhanced Auto-tracked Metrics */}
         <Animated.View 
@@ -1096,7 +1352,7 @@ const Dashboard = () => {
               value={autoData.steps.toLocaleString()}
               label="Steps Today"
               color="#3B82F6"
-              trend={true}
+              trendData={autoData.trends?.steps}              
               delay={100}
             />
             <AnimatedMetric
@@ -1104,6 +1360,7 @@ const Dashboard = () => {
               value={`${autoData.screenTime}h`}
               label="Screen Time"
               color="#8B5CF6"
+              trendData={autoData.trends?.screenTime}
               delay={200}
             />
             <AnimatedMetric
@@ -1111,7 +1368,7 @@ const Dashboard = () => {
               value={`${autoData.activity}/10`}
               label="Activity Level"
               color="#10B981"
-              trend={true}
+              trendData={autoData.trends?.activity}
               delay={300}
             />
             <AnimatedMetric
@@ -1126,7 +1383,7 @@ const Dashboard = () => {
               value={`${autoData.sleep}h`}
               label="Est. Sleep"
               color="#6366F1"
-              trend={true}
+              trendData={autoData.trends?.sleep}
               delay={500}
             />
             <AnimatedMetric
@@ -1223,21 +1480,44 @@ const AutoTracking = () => {
     return () => clearInterval(interval);
   }, []);
 
-  const checkPermissions = async () => {
+const checkPermissions = async () => {
+  try {
+    const sensorAvailable = await Pedometer.isAvailableAsync();
+    const { status: notificationStatus } = await Notifications.getPermissionsAsync();
+    
+    // Check calendar permission
+    let calendarGranted = false;
     try {
-      const sensorAvailable = await Pedometer.isAvailableAsync();
-      const { status: notificationStatus } = await Notifications.getPermissionsAsync();
-      
-      setPermissions({
-        sensors: sensorAvailable,
-        calendar: false,
-        notifications: notificationStatus === 'granted',
-        location: false
-      });
+      const Calendar = require('expo-calendar');
+      const calendarStatus = await Calendar.getCalendarPermissionsAsync();
+      calendarGranted = calendarStatus.status === 'granted';
+      console.log('Calendar permission check:', calendarStatus.status);
     } catch (error) {
-      console.log('Permission check error:', error);
+      console.log('Calendar check failed:', error);
     }
-  };
+    
+    // Check location permission  
+    let locationGranted = false;
+    try {
+      const Location = require('expo-location');
+      const locationStatus = await Location.getForegroundPermissionsAsync();
+      locationGranted = locationStatus.status === 'granted';
+      console.log('Location permission check:', locationStatus.status);
+    } catch (error) {
+      console.log('Location check failed:', error);
+    }
+    
+    setPermissions({
+      sensors: sensorAvailable,
+      calendar: calendarGranted,
+      notifications: notificationStatus === 'granted',
+      location: locationGranted
+    });
+    
+  } catch (error) {
+    console.log('Permission check error:', error);
+  }
+};
 
   const updateRealTimeData = () => {
     if (autoTracker.isTracking) {
@@ -1249,18 +1529,65 @@ const AutoTracking = () => {
       });
     }
   };
-
-  const requestPermission = async (type) => {
+const requestPermission = async (type) => {
+  try {
     switch (type) {
-      case 'notifications':
-        await Notifications.requestPermissionsAsync();
+      case 'calendar':
+        console.log('📅 Requesting calendar permission...');
+        const Calendar = require('expo-calendar');
+        const result = await Calendar.requestCalendarPermissionsAsync();
+        console.log('Calendar permission result:', result.status);
+        
+        if (result.status === 'granted') {
+          Alert.alert('Success! ✅', 'Calendar access is now enabled!');
+          
+          // Force update the permissions state immediately
+          setPermissions(prev => ({
+            ...prev,
+            calendar: true
+          }));
+        } else {
+          Alert.alert('Permission Denied', 'Calendar access was not granted.');
+        }
         break;
+        
       case 'location':
-        await Location.requestForegroundPermissionsAsync();
+        console.log('📍 Requesting location permission...');
+        const Location = require('expo-location');
+        const locationResult = await Location.requestForegroundPermissionsAsync();
+        console.log('Location permission result:', locationResult.status);
+        
+        if (locationResult.status === 'granted') {
+          Alert.alert('Success! ✅', 'Location access is now enabled!');
+          
+          // Force update the permissions state immediately
+          setPermissions(prev => ({
+            ...prev,
+            location: true
+          }));
+        } else {
+          Alert.alert('Permission Denied', 'Location access was not granted.');
+        }
+        break;
+        
+      case 'notifications':
+        const notificationResult = await Notifications.requestPermissionsAsync();
+        if (notificationResult.status === 'granted') {
+          Alert.alert('Success! ✅', 'Notifications are enabled!');
+        }
         break;
     }
-    checkPermissions();
-  };
+    
+    // Also refresh permissions after a delay
+    setTimeout(() => {
+      checkPermissions();
+    }, 1000);
+    
+  } catch (error) {
+    console.error('Permission request error:', error);
+    Alert.alert('Error', error.message);
+  }
+};
 
   return (
     <ScrollView style={styles.modernContainer} showsVerticalScrollIndicator={false}>
@@ -1895,7 +2222,44 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     marginRight: 8,
   },
-  
+  loadingContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 20,
+  },
+  loadingDots: {
+    flexDirection: 'row',
+    marginBottom: 15,
+  },
+  loadingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FFFFFF',
+    marginHorizontal: 3,
+    opacity: 0.3,
+  },
+  loadingDot1: {
+    animationDelay: '0ms',
+  },
+  loadingDot2: {
+    animationDelay: '150ms',
+  },
+  loadingDot3: {
+    animationDelay: '300ms',
+  },
+  loadingText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontStyle: 'italic',
+    opacity: 0.8,
+  },
+  refreshButtonDisabled: {
+    opacity: 0.6,
+  },
+  actionButtonDisabled: {
+    opacity: 0.6,
+  },
   modernMetricsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
